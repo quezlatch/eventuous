@@ -4,6 +4,7 @@
 // ReSharper disable CheckNamespace
 
 using Eventuous.Diagnostics;
+using Eventuous.Validation;
 
 namespace Microsoft.Extensions.DependencyInjection;
 
@@ -21,12 +22,7 @@ public static partial class ServiceCollectionExtensions {
             where TState : State<TState>, new() {
             services.AddSingleton<T>();
 
-            if (EventuousDiagnostics.Enabled) {
-                services.AddSingleton(sp => TracedCommandService<TState>.Trace(sp.GetRequiredService<T>()));
-            }
-            else {
-                services.AddSingleton<ICommandService<TState>>(sp => sp.GetRequiredService<T>());
-            }
+            RegisterCommandService<T, TState>(services);
 
             return services;
         }
@@ -42,14 +38,25 @@ public static partial class ServiceCollectionExtensions {
             where T : class, ICommandService<TState> where TState : State<TState>, new() {
             services.AddSingleton(getService);
 
-            if (EventuousDiagnostics.Enabled) {
-                services.AddSingleton(sp => TracedCommandService<TState>.Trace(sp.GetRequiredService<T>()));
-            }
-            else {
-                services.AddSingleton<ICommandService<TState>>(sp => sp.GetRequiredService<T>());
-            }
+            RegisterCommandService<T, TState>(services);
 
             return services;
+        }
+
+        static void RegisterCommandService<T, TState>(IServiceCollection serviceCollection)
+            where T : class, ICommandService<TState>
+            where TState : State<TState>, new() {
+            serviceCollection.AddSingleton(sp => {
+                var inner = EventuousDiagnostics.Enabled
+                    ? TracedCommandService<TState>.Trace(sp.GetRequiredService<T>())
+                    : sp.GetRequiredService<T>();
+
+                var validator = sp.GetService<ICommandValidator>();
+
+                return validator != null
+                    ? new ValidatingCommandService<TState>(inner, validator)
+                    : inner;
+            });
         }
     }
 }

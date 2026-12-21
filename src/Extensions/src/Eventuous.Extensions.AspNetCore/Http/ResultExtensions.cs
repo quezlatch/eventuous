@@ -2,6 +2,7 @@
 // Licensed under the Apache License, Version 2.0.
 
 using Eventuous.Extensions.AspNetCore.Http;
+using Eventuous.Validation;
 using Microsoft.AspNetCore.Http;
 using static Microsoft.AspNetCore.Http.StatusCodes;
 
@@ -10,14 +11,21 @@ namespace Eventuous.Extensions.AspNetCore;
 
 static class ResultExtensions {
     extension<TState>(Result<TState> result) where TState : State<TState>, new() {
-        public IResult AsResult() {
+        /// <summary>
+        /// Maps the result to an <see cref="IResult"/>. Domain exceptions map to 400 (legacy behavior)
+        /// unless <paramref name="useUnprocessableEntityForDomainErrors"/> is <c>true</c>.
+        /// </summary>
+        public IResult AsResult(bool useUnprocessableEntityForDomainErrors = false) {
             return result.Match(
                 Results.Ok,
                 error => error.Exception switch {
                     OptimisticConcurrencyException => AsProblem(error, Status409Conflict),
                     AggregateNotFoundException     => AsProblem(error, Status404NotFound),
-                    DomainException                => AsValidationProblem(error, Status400BadRequest),
-                    _                              => AsProblem(error, Status500InternalServerError)
+                    CommandValidationException     => AsValidationProblem(error, Status400BadRequest),
+                    DomainException                => useUnprocessableEntityForDomainErrors
+                        ? AsProblem(error, Status422UnprocessableEntity)
+                        : AsValidationProblem(error, Status400BadRequest),
+                    _ => AsProblem(error, Status500InternalServerError)
                 }
             );
 
@@ -28,15 +36,22 @@ static class ResultExtensions {
                 => Results.Problem(PopulateDetails(new ValidationProblemDetails(error.AsErrors()), error, statusCode));
         }
 
-        public ActionResult AsActionResult() {
+        /// <summary>
+        /// Maps the result to an <see cref="ActionResult"/>. Domain exceptions map to 400 (legacy behavior)
+        /// unless <paramref name="useUnprocessableEntityForDomainErrors"/> is <c>true</c>.
+        /// </summary>
+        public ActionResult AsActionResult(bool useUnprocessableEntityForDomainErrors = false) {
             return result.Match(
                 ok => new OkObjectResult(ok),
                 error =>
                     error.Exception switch {
                         OptimisticConcurrencyException => AsProblem(error, Status409Conflict),
                         AggregateNotFoundException     => AsProblem(error, Status404NotFound),
-                        DomainException                => AsValidationProblem(error, Status400BadRequest),
-                        _                              => AsProblem(error, Status500InternalServerError)
+                        CommandValidationException     => AsValidationProblem(error, Status400BadRequest),
+                        DomainException                => useUnprocessableEntityForDomainErrors
+                            ? AsProblem(error, Status422UnprocessableEntity)
+                            : AsValidationProblem(error, Status400BadRequest),
+                        _ => AsProblem(error, Status500InternalServerError)
                     }
             );
 
@@ -62,6 +77,13 @@ static class ResultExtensions {
         return details;
     }
 
-    static Dictionary<string, string[]> AsErrors<TState>(this Result<TState>.Error error) where TState : State<TState>, new()
-        => new() { ["Domain"] = [error.ErrorMessage] };
+    static Dictionary<string, string[]> AsErrors<TState>(this Result<TState>.Error error) where TState : State<TState>, new() {
+        if (error.Exception is CommandValidationException validationException) {
+            return validationException.Errors
+                .GroupBy(x => x.Field)
+                .ToDictionary(g => g.Key, g => g.Select(x => x.Message).ToArray());
+        }
+
+        return new() { ["Domain"] = [error.ErrorMessage] };
+    }
 }

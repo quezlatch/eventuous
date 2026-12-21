@@ -8,6 +8,7 @@ using BookingService = Eventuous.Sut.AspNetCore.BookingService;
 EventSerializer.SetDefault(new DefaultEventSerializer(TestPrimitives.DefaultOptions));
 
 var builder = WebApplication.CreateBuilder(args);
+builder.Services.AddDataAnnotationsCommandValidator();
 builder.Services.AddCommandService<BookingService, BookingState>();
 builder.Services.AddEventStore<InMemoryEventStore>();
 builder.Services.Configure<JsonOptions>(options => options.SerializerOptions.ConfigureForTests());

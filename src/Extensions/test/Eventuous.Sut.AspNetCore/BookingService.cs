@@ -1,4 +1,5 @@
 using Eventuous.Extensions.AspNetCore.Http;
+using System.ComponentModel.DataAnnotations;
 using Eventuous.Sut.App;
 using Eventuous.Sut.Domain;
 using NodaTime;
@@ -31,6 +32,11 @@ public class BookingService : CommandService<Booking, BookingState, BookingId> {
             .InState(ExpectedState.New)
             .GetId(cmd => cmd.BookingId)
             .Act((booking, cmd) => booking.Import(cmd.RoomId, cmd.Period, cmd.Price));
+
+        On<FailWithDomainError>()
+            .InState(ExpectedState.Any)
+            .GetId(cmd => new BookingId(cmd.BookingId))
+            .Act((_, cmd) => throw new DomainException(cmd.ErrorMessage));
     }
 }
 
@@ -40,25 +46,30 @@ public static class SutBookingCommands {
 
     [HttpCommand(Route = BookRoute)]
     public record BookRoom(
-            string    BookingId,
-            string    RoomId,
+            [property: Required] [property: StringLength(50, MinimumLength = 1)] string BookingId,
+            [property: Required] string RoomId,
             LocalDate CheckIn,
             LocalDate CheckOut,
-            float     Price,
+            [property: Range(0.01, double.MaxValue, ErrorMessage = "Price must be positive")] float Price,
             string?   GuestId
         );
 
     public record ImportBooking(BookingId BookingId, string RoomId, StayPeriod Period, Money Price);
 
+    public const string FailRoute = "fail";
+
+    [HttpCommand(Route = FailRoute)]
+    public record FailWithDomainError(string BookingId, string ErrorMessage);
+
     [HttpCommands<BookingState>]
     public static class NestedCommands {
         [HttpCommand(Route = NestedBookRoute)]
         public record NestedBookRoom(
-                string    BookingId,
-                string    RoomId,
+                [property: Required] [property: StringLength(50, MinimumLength = 1)] string BookingId,
+                [property: Required] string RoomId,
                 LocalDate CheckIn,
                 LocalDate CheckOut,
-                float     Price,
+                [property: Range(0.01, double.MaxValue, ErrorMessage = "Price must be positive")] float Price,
                 string?   GuestId
             );
     }

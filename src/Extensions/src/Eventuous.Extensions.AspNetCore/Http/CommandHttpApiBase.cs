@@ -2,6 +2,7 @@
 // Licensed under the Apache License, Version 2.0.
 
 using Microsoft.AspNetCore.Http;
+using Microsoft.Extensions.Options;
 
 namespace Eventuous.Extensions.AspNetCore.Http;
 
@@ -10,18 +11,27 @@ namespace Eventuous.Extensions.AspNetCore.Http;
 /// </summary>
 /// <typeparam name="TState">State type</typeparam>
 [PublicAPI]
-public abstract class CommandHttpApiBase<TState>(ICommandService<TState> service, CommandMap<HttpContext>? commandMap = null)
-    : CommandHttpApiBase<TState, Result<TState>.Ok>(service, commandMap) where TState : State<TState>, new();
+public abstract class CommandHttpApiBase<TState>(
+        ICommandService<TState>             service,
+        CommandMap<HttpContext>?           commandMap        = null,
+        IOptions<CommandValidationOptions>? validationOptions = null
+    )
+    : CommandHttpApiBase<TState, Result<TState>.Ok>(service, commandMap, validationOptions) where TState : State<TState>, new();
 
 /// <summary>
 /// Base class for exposing commands via Web API using a controller returning a custom result type.
 /// </summary>
 /// <param name="service">Command service</param>
 /// <param name="commandMap">Optional: Map between external and internal commands</param>
+/// <param name="validationOptions">Optional: Command validation options for HTTP error mapping. When <c>null</c>, legacy 400 behavior is used for domain errors.</param>
 /// <typeparam name="TState">State type</typeparam>
 /// <typeparam name="TResult">Custom result type</typeparam>
 [PublicAPI]
-public abstract class CommandHttpApiBase<TState, TResult>(ICommandService<TState> service, CommandMap<HttpContext>? commandMap = null) : ControllerBase
+public abstract class CommandHttpApiBase<TState, TResult>(
+        ICommandService<TState>             service,
+        CommandMap<HttpContext>?           commandMap        = null,
+        IOptions<CommandValidationOptions>? validationOptions = null
+    ) : ControllerBase
     where TState : State<TState>, new() {
     /// <summary>
     /// Call this method from your HTTP endpoints to handle commands and wrap the result properly.
@@ -62,5 +72,9 @@ public abstract class CommandHttpApiBase<TState, TResult>(ICommandService<TState
     /// </summary>
     /// <param name="result">Command execution result</param>
     /// <returns>ActionResult with custom payload</returns>
-    protected virtual ActionResult AsActionResult(Result<TState> result) => result.AsActionResult();
+    protected virtual ActionResult AsActionResult(Result<TState> result) {
+        var use422 = validationOptions?.Value.UseUnprocessableEntityForDomainErrors ?? false;
+
+        return result.AsActionResult(use422);
+    }
 }

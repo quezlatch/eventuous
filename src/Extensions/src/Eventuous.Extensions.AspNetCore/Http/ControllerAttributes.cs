@@ -26,5 +26,15 @@ public class ProducesNotFound() : ProducesResponseTypeAttribute(typeof(ProblemDe
 /// <summary>
 /// Indicates that the decorated action may produce a 400 Bad Request response
 /// with a <see cref="ValidationProblemDetails"/> payload describing domain validation errors.
+/// This is the default behavior. When command validation is registered with
+/// <c>useUnprocessableEntityForDomainErrors: true</c>, domain errors return 422 instead —
+/// use <see cref="ProducesUnprocessableEntity"/>.
 /// </summary>
 public class ProducesDomainError() : ProducesResponseTypeAttribute(typeof(ValidationProblemDetails), 400);
+
+/// <summary>
+/// Indicates that the decorated action may produce a 422 Unprocessable Entity response
+/// with a <see cref="ProblemDetails"/> payload describing a domain rule violation.
+/// Use this when command validation is registered with <c>useUnprocessableEntityForDomainErrors: true</c>.
+/// </summary>
+public class ProducesUnprocessableEntity() : ProducesResponseTypeAttribute(typeof(ProblemDetails), 422);

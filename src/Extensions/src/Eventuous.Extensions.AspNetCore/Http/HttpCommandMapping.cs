@@ -13,6 +13,7 @@ namespace Microsoft.AspNetCore.Routing;
 using Authorization;
 using Builder;
 using Http;
+using Microsoft.Extensions.Options;
 
 public delegate TCommand EnrichCommandFromHttpContext<TCommand>(TCommand command, HttpContext httpContext);
 
@@ -133,22 +134,21 @@ public static partial class RouteBuilderExtensions {
         var routeBuilder = builder
             .MapPost(
                 resolvedRoute,
-                async Task<IResult> (HttpContext context, ICommandService<TState> service) => {
-                    var cmd = await context.Request.ReadFromJsonAsync<TContract>(context.RequestAborted);
-
-                    if (cmd == null) throw new InvalidOperationException("Failed to deserialize the command");
-
+                async Task<IResult> (HttpContext context, ICommandService<TState> service, IOptions<CommandValidationOptions> validationOptions) => {
+                    var cmd = await context.Request.ReadFromJsonAsync<TContract>(context.RequestAborted) 
+                        ?? throw new InvalidOperationException("Failed to deserialize the command");
                     var command = convert != null ? convert(cmd, context) : (cmd as TCommand)!;
 
                     var result = await service.Handle(command, context.RequestAborted);
 
-                    return result.AsResult();
+                    return result.AsResult(validationOptions.Value.UseUnprocessableEntityForDomainErrors);
                 }
             )
             .Accepts<TContract>()
             .ProducesOk<TState>()
             .ProducesProblemDetails(Status404NotFound)
             .ProducesProblemDetails(Status409Conflict)
+            .ProducesProblemDetails(Status422UnprocessableEntity)
             .ProducesProblemDetails(Status500InternalServerError)
             .ProducesValidationProblemDetails(Status400BadRequest);
 
